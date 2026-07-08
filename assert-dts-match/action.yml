@@ -1,0 +1,66 @@
+name: 'Assert DTS Match'
+description: 'Fails if TypeScript declaration files differ between two build artifacts'
+inputs:
+  baseline:
+    description: 'Directory containing the baseline package builds'
+    required: true
+  candidate:
+    description: 'Directory containing the candidate package builds'
+    required: true
+  packages:
+    description: 'Space- or newline-separated list of package directory names'
+    required: true
+runs:
+  using: 'composite'
+  steps:
+    - name: Assert declaration files match
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        BASELINE='${{ inputs.baseline }}'
+        CANDIDATE='${{ inputs.candidate }}'
+        PACKAGES='${{ inputs.packages }}'
+
+        WORK_DIR=$(mktemp -d)
+        BASELINE_DTS="$WORK_DIR/baseline-dts"
+        CANDIDATE_DTS="$WORK_DIR/candidate-dts"
+
+        copy_dts() {
+          local src=$1
+          local dst=$2
+
+          mkdir -p "$dst"
+
+          for pkg in $PACKAGES; do
+            local pkg_dist="$src/$pkg/dist"
+
+            if [[ ! -d "$pkg_dist" ]]; then
+              echo "::error::Missing dist directory: $pkg_dist"
+              exit 1
+            fi
+
+            local found=0
+            while IFS= read -r file; do
+              local rel=${file#"$src"/}
+              mkdir -p "$dst/$(dirname "$rel")"
+              cp "$file" "$dst/$rel"
+              found=1
+            done < <(find -P "$pkg_dist" -type f -name '*.d.ts' | sort)
+
+            if [[ "$found" -ne 1 ]]; then
+              echo "::error::No declaration files found in: $pkg_dist"
+              exit 1
+            fi
+          done
+        }
+
+        copy_dts "$BASELINE" "$BASELINE_DTS"
+        copy_dts "$CANDIDATE" "$CANDIDATE_DTS"
+
+        if ! diff -ru "$BASELINE_DTS" "$CANDIDATE_DTS"; then
+          echo "::error::Declaration files changed. Update the release artifact and try again."
+          exit 1
+        fi
+
+        echo "Declaration files match."

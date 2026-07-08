@@ -1,0 +1,32 @@
+name: 'Assert Git Ancestor'
+description: 'Fails if the ancestor ref is not in the history of the descendant ref'
+inputs:
+  ancestor:
+    description: 'Git ref that must be an ancestor'
+    required: true
+  descendant:
+    description: 'Git ref that must be a descendant'
+    required: false
+    default: 'HEAD'
+runs:
+  using: 'composite'
+  steps:
+    - name: Assert ancestor
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        ANCESTOR='${{ inputs.ancestor }}'
+        DESCENDANT='${{ inputs.descendant }}'
+
+        git fetch origin "$ANCESTOR"
+
+        ANCESTOR_SHA=$(git rev-parse "$ANCESTOR")
+        DESCENDANT_SHA=$(git rev-parse "$DESCENDANT")
+
+        if ! git merge-base --is-ancestor "$ANCESTOR_SHA" "$DESCENDANT_SHA"; then
+          echo "::error::$ANCESTOR ($ANCESTOR_SHA) is not an ancestor of $DESCENDANT ($DESCENDANT_SHA)"
+          exit 1
+        fi
+
+        echo "$ANCESTOR ($ANCESTOR_SHA) is an ancestor of $DESCENDANT ($DESCENDANT_SHA)"
